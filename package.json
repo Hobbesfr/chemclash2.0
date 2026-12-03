@@ -1,0 +1,17 @@
+{
+  "name": "chemclash-online",
+  "version": "1.0.0",
+  "description": "ChemClash Online \u2014 Clash of Clans & Township style CHEM 1041 Multiplayer Game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "socket.io": "^4.8.1",
+    "pg": "^8.13.1"
+  }
+}

@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChemClash Online — 10×10 Connected 3D World</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Nunito', sans-serif; }
+    body { margin: 0; background: #1e293b; color: #f8fafc; overflow: hidden; user-select: none; }
+    .glass { background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.25); }
+    @keyframes popIn { 0% { transform: scale(0.92); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    .pop-in { animation: popIn 0.22s ease-out forwards; }
+  </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden">
+  <canvas id="world-canvas" class="absolute inset-0 w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+
+  <!-- LOBBY OVERLAY -->
+  <div id="lobby-screen" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="max-w-xl w-full glass rounded-3xl p-6 space-y-5 shadow-2xl border border-amber-400/40 pop-in">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-black text-amber-300">ChemClash Online 3D</h1>
+          <p class="text-xs text-slate-300 font-bold">10×10 Villages • Prestige Every 20 Lvls • Pink Panther Cast</p>
+        </div>
+        <button id="btn-lobby-cheat" class="px-3 py-1.5 rounded-xl bg-slate-800 text-cyan-300 text-xs font-extrabold border border-cyan-400/30">Cheat Sheet</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label class="text-[11px] font-bold text-slate-400">Your Mayor Name</label>
+          <input id="inp-name" type="text" maxlength="16" placeholder="Felix" value="Felix" class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white" />
+        </div>
+        <div>
+          <label class="text-[11px] font-bold text-slate-400">Study Topic</label>
+          <select id="sel-topic" class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white">
+            <option value="all">All CHEM 1041 (46 Qs)</option>
+            <option value="part1">Part I: Matter & Sig Figs</option>
+            <option value="part2">Part II: Bonding & Naming</option>
+            <option value="part3">Part III: Moles & Equations</option>
+            <option value="part4">Part IV: Stoich & Solutions</option>
+          </select>
+        </div>
+      </div>
+      <div id="lobby-err" class="hidden text-xs font-bold text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-xl p-2.5"></div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+        <button id="btn-create-room" class="py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-black text-sm shadow-lg hover:brightness-110">Create Village Room</button>
+        <div class="flex gap-2">
+          <input id="inp-code" type="text" maxlength="6" placeholder="CODE" class="w-24 px-3 py-2 rounded-2xl bg-slate-900 border border-slate-700 text-sm font-black text-center uppercase text-amber-300" />
+          <button id="btn-join-room" class="flex-1 py-3 rounded-2xl bg-emerald-500 text-slate-950 font-black text-sm shadow-lg hover:brightness-110">Join Room</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP HUD WITH XP BAR & PRESTIGE -->
+  <div id="hud-top" class="hidden absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-4 py-2 flex flex-wrap items-center gap-3 pointer-events-auto shadow-xl">
+      <div>
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300" id="hud-mode-label">ROOM • LV.1 • P0</div>
+        <div class="text-sm font-black text-white" id="hud-village-name">Cozy ChemTown</div>
+      </div>
+      <div class="w-32">
+        <div class="flex justify-between text-[10px] font-black text-emerald-300 mb-0.5">
+          <span id="hud-lvl-badge">Lv.1</span>
+          <span id="hud-xp-text">0 / 100 XP</span>
+        </div>
+        <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+          <div id="hud-xp-bar" class="h-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="h-6 w-px bg-slate-700"></div>
+      <div class="flex items-center gap-1.5 text-xs font-extrabold">
+        <span class="px-2 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300">🪙 <span id="hud-gold">400</span></span>
+        <span class="px-2 py-1 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-300">⚗️ <span id="hud-elixir">300</span></span>
+        <span class="px-2 py-1 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300">🍣 <span id="hud-sushi">6</span></span>
+        <span class="px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">🧪 <span id="hud-troops">15</span></span>
+        <span class="px-2 py-1 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-300">🏆 <span id="hud-trophies">100</span></span>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-prestige" class="hidden px-3 py-2 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-amber-400 text-slate-950 font-black text-xs shadow-lg animate-pulse">🌟 PRESTIGE!</button>
+      <button id="btn-back-home" class="hidden px-3 py-2 rounded-2xl bg-sky-500 text-slate-950 font-black text-xs shadow-lg">🏠 Home</button>
+      <button id="btn-help-neighbor" class="hidden px-3 py-2 rounded-2xl bg-emerald-500 text-slate-950 font-black text-xs shadow-lg">🤝 Help (+2 🍣)</button>
+      <button id="btn-gift-neighbor" class="hidden px-3 py-2 rounded-2xl bg-pink-500 text-white font-black text-xs shadow-lg">💐 Gift</button>
+      <button id="btn-raid-neighbor" class="hidden px-3 py-2 rounded-2xl bg-rose-500 text-white font-black text-xs shadow-lg">⚔️ Raid!</button>
+      <button id="btn-collect" class="px-3 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs shadow-lg">✨ Collect</button>
+      <button id="btn-unlocks" class="px-3 py-2 rounded-2xl glass text-fuchsia-300 font-black text-xs hover:bg-slate-800">🎭 Cast & Cars</button>
+      <button id="btn-export-save" class="px-2.5 py-2 rounded-2xl glass text-emerald-300 font-black text-xs hover:bg-slate-800">💾</button>
+      <label class="px-2.5 py-2 rounded-2xl glass text-sky-300 font-black text-xs hover:bg-slate-800 cursor-pointer">📂<input id="inp-import-save" type="file" accept=".json" class="hidden" /></label>
+      <button id="btn-cheat" class="px-3 py-2 rounded-2xl glass text-cyan-300 font-black text-xs hover:bg-slate-800">📖</button>
+    </div>
+  </div>
+
+  <!-- RIGHT CONNECTED TOWNS PANEL -->
+  <div id="hud-right" class="hidden absolute top-24 right-3 z-20 w-56 glass rounded-2xl p-3 space-y-2 shadow-xl">
+    <div class="flex items-center justify-between">
+      <div class="text-[11px] font-black uppercase tracking-wider text-amber-300">Connected 10×10s</div>
+      <span class="text-[10px] font-bold text-slate-400" id="hud-room-code">CODE</span>
+    </div>
+    <div id="neighbor-list" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+    <div id="gift-toast" class="hidden text-[11px] font-bold text-pink-200 bg-pink-500/20 border border-pink-400/30 rounded-xl p-2"></div>
+  </div>
+
+  <!-- BOTTOM BUILD DOCK -->
+  <div id="hud-bottom" class="hidden absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto shadow-xl">
+      <span class="text-[11px] font-black text-slate-300 mr-1">Build:</span>
+      <button data-build="mill" class="build-btn px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold border border-amber-400/30">🏡 Windmill (80🪙)</button>
+      <button data-build="reactor" class="build-btn px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold border border-fuchsia-400/30">⚗️ Lab Cottage (80🪙)</button>
+      <button data-build="sushi" class="build-btn px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold border border-rose-400/30">🍣 Sushi Bar (110🪙)</button>
+      <button data-build="cannon" class="build-btn px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold border border-sky-400/30">💣 Cannon (100🪙)</button>
+      <button data-build="tower" class="build-btn px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold border border-emerald-400/30">🗼 Tower (120🪙)</button>
+    </div>
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-train" class="px-3.5 py-2 rounded-2xl bg-emerald-500 text-slate-950 font-black text-xs shadow-lg">🧪 Train +3 Troops (+35 XP)</button>
+      <div id="status-pill" class="glass rounded-2xl px-3 py-2 text-xs font-bold text-slate-200 max-w-xs truncate">10×10 Village • Drag to orbit • Scroll to zoom</div>
+    </div>
+  </div>
+
+  <!-- INSPECTOR CLOUSEAU CALL OVERLAY -->
+  <div id="clouseau-toast" class="hidden fixed bottom-20 left-4 z-30 glass rounded-2xl p-3 border border-amber-400/50 shadow-2xl max-w-xs pop-in">
+    <div class="flex items-center gap-2.5">
+      <div class="text-2xl">🕵️‍♂️</div>
+      <div>
+        <div class="text-xs font-black text-amber-300">Inspector Clouseau Calling...</div>
+        <div class="text-[11px] text-slate-200 font-bold">"Allô? Un... Un, deux, trois, quatre! *click*"</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CAST & CARS UNLOCKS MODAL -->
+  <div id="unlocks-modal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl max-w-lg w-full p-5 space-y-3 border border-fuchsia-400/40 pop-in">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-fuchsia-300">🎭 Cast, Cars & Prestige (Lv.<span id="unlock-lvl">1</span> • P<span id="unlock-pres">0</span>)</h3>
+        <button id="btn-close-unlocks" class="text-xs font-bold text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300">Earn XP from quizzes, building & upgrades! Every 20 levels (Lv.20, 40, 60...) you can Prestige to unlock brand-new building forms.</p>
+      <div id="unlocks-list" class="space-y-2 text-xs max-h-72 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- SEND GIFT MODAL -->
+  <div id="gift-modal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl max-w-sm w-full p-5 space-y-3 border border-pink-400/40 pop-in">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-pink-300">💐 Send Pink Panther Gift</h3>
+        <button id="btn-close-gift" class="text-xs font-bold text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300">The Pink Panther will deliver your flower basket to <span id="gift-target-name" class="font-black text-white"></span>!</p>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <label class="bg-slate-900 p-2 rounded-xl border border-slate-800">🪙 Gold <input id="gift-gold" type="number" min="0" max="200" value="50" class="w-full mt-1 bg-slate-950 px-2 py-1 rounded text-amber-300 font-bold" /></label>
+        <label class="bg-slate-900 p-2 rounded-xl border border-slate-800">⚗️ Elixir <input id="gift-elixir" type="number" min="0" max="200" value="40" class="w-full mt-1 bg-slate-950 px-2 py-1 rounded text-fuchsia-300 font-bold" /></label>
+        <label class="bg-slate-900 p-2 rounded-xl border border-slate-800">🍣 Sushi <input id="gift-sushi" type="number" min="0" max="10" value="2" class="w-full mt-1 bg-slate-950 px-2 py-1 rounded text-rose-300 font-bold" /></label>
+        <label class="bg-slate-900 p-2 rounded-xl border border-slate-800">🧪 Troops <input id="gift-troops" type="number" min="0" max="10" value="2" class="w-full mt-1 bg-slate-950 px-2 py-1 rounded text-emerald-300 font-bold" /></label>
+      </div>
+      <button id="btn-confirm-gift" class="w-full py-2.5 rounded-2xl bg-pink-500 text-white font-black text-xs">💐 Deliver Gift Basket</button>
+    </div>
+  </div>
+
+  <!-- CHEM 1041 QUESTION MODAL -->
+  <div id="q-modal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl max-w-lg w-full p-5 space-y-3 border border-amber-400/40 pop-in">
+      <div class="flex items-center justify-between">
+        <span id="q-badge" class="text-[11px] font-black uppercase tracking-wider text-amber-300">CHEM 1041</span>
+        <button id="q-close" class="text-xs font-bold text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div id="q-prompt" class="text-sm font-extrabold text-white leading-snug"></div>
+      <div id="q-options" class="space-y-2"></div>
+      <div id="q-feedback" class="hidden text-xs font-bold p-3 rounded-2xl"></div>
+      <button id="q-continue" class="hidden w-full py-2.5 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs">Continue</button>
+    </div>
+  </div>
+
+  <!-- CHEAT SHEET MODAL -->
+  <div id="cheat-modal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-cyan-500/40">
+      <div class="px-5 py-3 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-white">CHEM 1041 Quick Cheat Sheet</h2>
+        <button id="btn-close-cheat" class="px-3 py-1.5 rounded-xl bg-cyan-500 text-slate-950 text-xs font-extrabold">Close</button>
+      </div>
+      <div class="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-200">
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1">
+          <div class="font-extrabold text-cyan-300">Sig Figs & Formulas</div>
+          <p>Leading zeros: never sig. Trailing zeros: sig only with decimal point.</p>
+          <p>N_A = 6.022×10²³ | d = m/V | M = mol/L | M₁V₁ = M₂V₂ | %Yield = (Act/Theo)×100%</p>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1">
+          <div class="font-extrabold text-emerald-300">Bonding & Solubility</div>
+          <p>Ionic = NO Greek prefixes. Covalent = use prefixes.</p>
+          <p>Always soluble: Group 1, NH₄⁺, NO₃⁻, C₂H₃O₂⁻, ClO₄⁻.</p>
+          <p>Halides insoluble w/ Ag⁺, Pb²⁺, Hg₂²⁺. Sulfates insoluble w/ Ba²⁺, Sr²⁺, Ca²⁺, Pb²⁺, Ag⁺.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const QUESTIONS = [
+      { part: 'part1', label: 'Part I • Sig Figs', prompt: 'How many significant figures are in 0.00840?', options: ['2', '3', '4', '5', '6'], ans: 1, sol: 'Leading zeros (0.00) are placeholders; 8, 4, and trailing 0 after decimal give 3 sig figs.' },
+      { part: 'part1', label: 'Part I • Measurement', prompt: 'True mass = 15.00 g. Trials: 14.22 g, 14.23 g, 14.22 g. These are _____, but not _____.', options: ['accurate, precise', 'precise, accurate', 'random, systematic', 'calibrated, accurate'], ans: 1, sol: 'Tightly grouped (precise) but far from 15.00 g (not accurate).' },
+      { part: 'part1', label: 'Part I • Density', prompt: 'Flask holds 180. g water (1.00 g/cm³) or 117 g unknown liquid. Density of liquid?', options: ['0.650 g/cm³', '1.54 g/cm³', '63.0 g/cm³', '180. g/cm³', '0.850 g/cm³'], ans: 0, sol: 'V = 180. cm³; d = 117 / 180. = 0.650 g/cm³.' },
+      { part: 'part1', label: 'Part I • Atomic Structure', prompt: '¹⁹⁵Pt²⁺ (Z = 78) contains ___ electrons, ___ neutrons, ___ protons.', options: ['78, 117, 78', '76, 117, 78', '80, 117, 78', '76, 195, 78', '78, 117, 76'], ans: 1, sol: 'p+ = 78; n0 = 195−78 = 117; e− = 78−2 = 76.' },
+      { part: 'part1', label: 'Part I • Isotopes', prompt: 'Mass number of Cu (Z = 29) with 36 neutrons?', options: ['29', '36', '58', '65', '72'], ans: 3, sol: 'A = 29 + 36 = 65.' },
+      { part: 'part2', label: 'Part II • Bonding', prompt: 'Which compound is NOT expected to be covalent?', options: ['SF₆', 'SO₂', 'CaCl₂', 'NF₃', 'PCl₃'], ans: 2, sol: 'CaCl₂ is metal + nonmetal (ionic).' },
+      { part: 'part2', label: 'Part II • Nomenclature', prompt: 'Which name–formula pairing is INCORRECT?', options: ['PCl₅ — phosphorus pentachloride', 'N₂O₄ — dinitrogen tetroxide', 'Fe₂O₃ — diiron trioxide', 'SO₃ — sulfur trioxide'], ans: 2, sol: 'Fe₂O₃ is ionic → iron(III) oxide, no Greek prefixes.' },
+      { part: 'part2', label: 'Part II • Ionic Formulas', prompt: 'Formula for stannous fluoride / tin(II) fluoride?', options: ['SnF₂', 'Sn₂F', 'SnF₄', 'SnF', 'Sn₂F₃'], ans: 0, sol: 'Sn²⁺ + 2 F⁻ → SnF₂.' },
+      { part: 'part2', label: 'Part II • Hydrate Mass', prompt: 'Formula mass of CoCl₂·6H₂O?', options: ['129.83 amu', '147.85 amu', '201.90 amu', '237.93 amu', '255.95 amu'], ans: 3, sol: '58.933 + 2(35.453) + 6(18.015) = 237.93 amu.' },
+      { part: 'part2', label: 'Part II • Ionic Naming', prompt: 'Systematic name of K₂SO₃?', options: ['potassium sulfide', 'potassium sulfate', 'dipotassium sulfite', 'potassium sulfite', 'potassium persulfate'], ans: 3, sol: 'K⁺ + SO₃²⁻ (sulfite) → potassium sulfite.' },
+      { part: 'part3', label: 'Part III • Mass Comp', prompt: 'Grams of Cu (63.55) in 31.9 g of CuCl₂ (134.45 g/mol)?', options: ['0.237 g', '15.1 g', '16.8 g', '67.5 g', '7.54 g'], ans: 1, sol: '(31.9 / 134.45) × 63.55 = 15.1 g Cu.' },
+      { part: 'part3', label: 'Part III • Avogadro', prompt: 'O atoms in 44.0 g Ca(OH)₂ (74.09 g/mol)?', options: ['0.594', '1.19', '3.58 × 10²³', '7.15 × 10²³', '1.43 × 10²⁴'], ans: 3, sol: '(44.0 / 74.09) × 2 × 6.022×10²³ = 7.15 × 10²³.' },
+      { part: 'part3', label: 'Part III • Empirical', prompt: '26.58% K, 35.35% Cr, 38.07% O by mass → empirical formula?', options: ['KCrO₄', 'K₂CrO₄', 'KCr₂O₇', 'K₂Cr₂O₇', 'K₂Cr₂O₅'], ans: 3, sol: '0.6798 : 0.6798 : 2.379 → 1 : 1 : 3.5 → K₂Cr₂O₇.' },
+      { part: 'part3', label: 'Part III • Molar Mass', prompt: '25.0 mL solid (d = 4.0 g/mL) has 5.0×10²³ atoms. Atomic weight?', options: ['60 g/mol', '83 g/mol', '100 g/mol', '120 g/mol', '240 g/mol'], ans: 3, sol: '100. g / 0.8303 mol ≈ 120 g/mol.' },
+      { part: 'part3', label: 'Part III • Balancing', prompt: 'Balance: ___ NH₃ + ___ O₂ → ___ NO + ___ H₂O', options: ['2, 3, 2, 3', '4, 5, 4, 6', '1, 2, 1, 2', '4, 6, 4, 5', '2, 5, 2, 6'], ans: 1, sol: '4NH₃ + 5O₂ → 4NO + 6H₂O.' },
+      { part: 'part3', label: 'Part III • Theoretical', prompt: '8.0 mol Fe₂O₃ + 18 mol CO (Fe₂O₃ + 3CO → 2Fe + 3CO₂). Theoretical yield of Fe?', options: ['8.0 mol', '12 mol', '16 mol', '27 mol', '36 mol'], ans: 1, sol: 'CO limiting: 18 × (2/3) = 12 mol Fe.' },
+      { part: 'part3', label: 'Part III • Limiting', prompt: '5.0 mol each: 2Al + 6HCl → 2AlCl₃ + 3H₂. Limiting reactant?', options: ['Al', 'HCl', 'AlCl₃', 'H₂', 'Stoichiometric'], ans: 1, sol: 'HCl: 5/6 = 0.833 < Al: 5/2 = 2.50.' },
+      { part: 'part3', label: 'Part III • % Yield', prompt: '45.0 g I₂ (253.8) → 38.5 g PI₃ (411.7) via 2P + 3I₂ → 2PI₃. % Yield?', options: ['52.7 %', '79.1 %', '85.6 %', '95.8 %', '48.7 %'], ans: 1, sol: 'Theo = 48.66 g; 38.5/48.66 = 79.1%.' },
+      { part: 'part4', label: 'Part IV • Molarity', prompt: 'Volume of 0.250 M K₂CO₃ (138.2 g/mol) containing 34.55 g?', options: ['0.250 L', '0.500 L', '1.00 L', '2.00 L', '4.00 L'], ans: 2, sol: '0.2500 mol / 0.250 M = 1.00 L.' },
+      { part: 'part4', label: 'Part IV • Dilution', prompt: 'Volume of 12.0 M HCl needed to make 250 mL of 3.0 M HCl?', options: ['14.4 mL', '30.0 mL', '62.5 mL', '75.0 mL', '100. mL'], ans: 2, sol: '(3.0 × 250) / 12.0 = 62.5 mL.' },
+      { part: 'part4', label: 'Part IV • Solubility', prompt: 'Which cation forms an INSOLUBLE salt with SO₄²⁻?', options: ['Na⁺', 'NH₄⁺', 'K⁺', 'Ba²⁺', 'None'], ans: 3, sol: 'BaSO₄ is insoluble.' },
+      { part: 'part4', label: 'Part IV • Solubility', prompt: 'Which ionic compound is SOLUBLE in water?', options: ['AgCl', 'PbSO₄', 'KNO₃', 'BaCO₃', 'Fe(OH)₃'], ans: 2, sol: 'All K⁺ and NO₃⁻ salts are soluble.' },
+      { part: 'part4', label: 'Part IV • Spectator Ions', prompt: 'Spectator ions when AgNO₃(aq) + NaCl(aq) mix?', options: ['Ag⁺, Cl⁻', 'Na⁺, NO₃⁻', 'Ag⁺, Na⁺', 'Cl⁻, NO₃⁻', 'None'], ans: 1, sol: 'AgCl precipitates; Na⁺ and NO₃⁻ stay aqueous.' },
+      { part: 'part1', label: 'Part I • Sig Figs (B)', prompt: 'How many sig figs in 0.040600?', options: ['3', '4', '5', '6', '7'], ans: 2, sol: '4, 0, 6, 0, 0 → 5 sig figs.' },
+      { part: 'part1', label: 'Part I • Measurement (B)', prompt: 'True = 50.00 g. Trials: 48.10, 51.85, 50.08 (avg 50.01 g). Trial set is _____, not _____.', options: ['accurate, precise', 'precise, accurate', 'systematic, random', 'reproducible, accurate'], ans: 0, sol: 'Mean is accurate; trials vary widely (not precise).' },
+      { part: 'part1', label: 'Part I • Density (B)', prompt: 'Pycnometer holds 320. g water or 252.8 g ethanol. Ethanol density?', options: ['1.27 g/cm³', '0.790 g/cm³', '67.2 g/cm³', '0.672 g/cm³', '0.809 g/cm³'], ans: 1, sol: '252.8 / 320. = 0.790 g/cm³.' },
+      { part: 'part1', label: 'Part I • Atomic (B)', prompt: '¹¹⁹Sn⁴⁺ (Z = 50): ___ electrons, ___ neutrons, ___ protons.', options: ['50, 69, 50', '54, 69, 50', '46, 69, 50', '46, 119, 50', '50, 69, 46'], ans: 2, sol: 'p+ = 50, n0 = 69, e− = 46.' },
+      { part: 'part1', label: 'Part I • Isotopes (B)', prompt: 'Mass number of Br (Z = 35) with 46 neutrons?', options: ['35', '46', '70', '81', '92'], ans: 3, sol: '35 + 46 = 81.' },
+      { part: 'part2', label: 'Part II • Bonding (B)', prompt: 'Which is NOT covalent?', options: ['BF₃', 'NO₂', 'SiCl₄', 'MgF₂', 'P₄O₁₀'], ans: 3, sol: 'MgF₂ is ionic.' },
+      { part: 'part2', label: 'Part II • Naming (B)', prompt: 'Which pairing is INCORRECT?', options: ['SF₄ — sulfur tetrafluoride', 'Cr₂O₃ — dichromium trioxide', 'Cl₂O₇ — dichlorine heptoxide', 'CO — carbon monoxide'], ans: 1, sol: 'Cr₂O₃ is ionic → chromium(III) oxide.' },
+      { part: 'part2', label: 'Part II • Formula (B)', prompt: 'Formula for ferric sulfide / iron(III) sulfide?', options: ['FeS', 'Fe₃S₂', 'Fe₂S₃', 'FeS₃', 'Fe₂S'], ans: 2, sol: 'Fe³⁺ and S²⁻ → Fe₂S₃.' },
+      { part: 'part2', label: 'Part II • Hydrate (B)', prompt: 'Formula mass of MgSO₄·7H₂O?', options: ['120.37 amu', '138.38 amu', '210.44 amu', '228.46 amu', '246.47 amu'], ans: 4, sol: '24.305 + 32.065 + 4(15.999) + 7(18.015) = 246.47 amu.' },
+      { part: 'part2', label: 'Part II • Naming (B)', prompt: 'Systematic name of Rb₂CO₃?', options: ['rubidium carbide', 'dirubidium carbonate', 'rubidium(I) carbonate', 'rubidium carbonate', 'rubidium bicarbonate'], ans: 3, sol: 'Rb⁺ (Group 1) + CO₃²⁻ → rubidium carbonate.' },
+      { part: 'part3', label: 'Part III • Mass (B)', prompt: 'Grams Fe (55.85) in 48.5 g Fe₂O₃ (159.69 g/mol)?', options: ['17.0 g', '24.3 g', '33.9 g', '14.6 g', '0.304 g'], ans: 2, sol: '(48.5 / 159.69) × 2 × 55.85 = 33.9 g.' },
+      { part: 'part3', label: 'Part III • Atoms (B)', prompt: 'H atoms in 36.0 g (NH₄)₂SO₄ (132.14 g/mol)?', options: ['1.64 × 10²³', '6.56 × 10²³', '1.31 × 10²⁴', '2.18 × 10²⁴', '2.18'], ans: 2, sol: '(36.0 / 132.14) × 8 × 6.022×10²³ = 1.31 × 10²⁴.' },
+      { part: 'part3', label: 'Part III • Empirical (B)', prompt: '40.00% C, 6.71% H, 53.29% O → empirical formula?', options: ['CHO', 'CH₂O', 'C₂H₃O', 'CH₄O', 'C₂H₄O₃'], ans: 1, sol: '3.330 : 6.657 : 3.331 → CH₂O.' },
+      { part: 'part3', label: 'Part III • AW (B)', prompt: '15.0 mL metal (d = 2.70 g/mL) has 9.03×10²³ atoms. Atomic weight?', options: ['18.0 g/mol', '27.0 g/mol', '40.5 g/mol', '54.0 g/mol', '60.8 g/mol'], ans: 1, sol: '40.5 g / 1.500 mol = 27.0 g/mol.' },
+      { part: 'part3', label: 'Part III • Balance (B)', prompt: 'Balance: ___ C₃H₈ + ___ O₂ → ___ CO₂ + ___ H₂O', options: ['1, 3, 3, 4', '1, 5, 3, 4', '2, 10, 6, 8', '1, 7, 3, 4', '1, 5, 3, 2'], ans: 1, sol: 'C₃H₈ + 5O₂ → 3CO₂ + 4H₂O.' },
+      { part: 'part3', label: 'Part III • Yield (B)', prompt: '6.0 mol N₂ + 15.0 mol H₂ (N₂ + 3H₂ → 2NH₃). Theoretical NH₃?', options: ['7.5 mol', '10. mol', '12 mol', '21 mol', '22.5 mol'], ans: 1, sol: 'H₂ limiting: 15 × (2/3) = 10. mol.' },
+      { part: 'part3', label: 'Part III • Limiting (B)', prompt: '4.0 mol each: 2C₄H₁₀ + 13O₂ → 8CO₂ + 10H₂O. Limiting?', options: ['C₄H₁₀', 'O₂', 'CO₂', 'H₂O', 'Neither'], ans: 1, sol: 'O₂: 4/13 = 0.308 < C₄H₁₀: 4/2 = 2.00.' },
+      { part: 'part3', label: 'Part III • % Yield (B)', prompt: '28.0 g N₂ (28.02) → 29.5 g NH₃ (17.03). % Yield?', options: ['43.3 %', '72.4 %', '86.7 %', '94.9 %', '57.7 %'], ans: 2, sol: 'Theo = 34.04 g; 29.5 / 34.04 = 86.7%.' },
+      { part: 'part4', label: 'Part IV • Molarity (B)', prompt: 'Volume of 0.400 M NaOH (40.00 g/mol) with 12.0 g NaOH?', options: ['0.120 L', '0.300 L', '0.750 L', '1.33 L', '3.00 L'], ans: 2, sol: '0.300 mol / 0.400 M = 0.750 L.' },
+      { part: 'part4', label: 'Part IV • Dilution (B)', prompt: 'Volume of 18.0 M H₂SO₄ to make 450 mL of 1.20 M?', options: ['15.0 mL', '30.0 mL', '48.0 mL', '60.0 mL', '75.0 mL'], ans: 1, sol: '(1.20 × 450) / 18.0 = 30.0 mL.' },
+      { part: 'part4', label: 'Part IV • Solubility (B)', prompt: 'Insoluble salt with S²⁻?', options: ['Li⁺', 'NH₄⁺', 'K⁺', 'Cu²⁺', 'Na⁺'], ans: 3, sol: 'CuS is insoluble.' },
+      { part: 'part4', label: 'Part IV • Solubility (B)', prompt: 'Which is SOLUBLE in water?', options: ['AgBr', 'CaCO₃', 'NH₄Cl', 'BaSO₄', 'PbCl₂'], ans: 2, sol: 'All NH₄⁺ salts are soluble.' },
+      { part: 'part4', label: 'Part IV • Spectator (B)', prompt: 'Spectator ions when BaCl₂(aq) + Na₂SO₄(aq) mix?', options: ['Ba²⁺, SO₄²⁻', 'Na⁺, Cl⁻', 'Ba²⁺, Na⁺', 'Cl⁻, SO₄²⁻', 'None'], ans: 1, sol: 'BaSO₄(s) precipitates; Na⁺, Cl⁻ remain aqueous.' }
+    ];
+
+    const COSTS = {
+      mill: { gold: 80, name: 'Windmill Cottage' },
+      reactor: { gold: 80, name: 'Alchemist Cottage' },
+      sushi: { gold: 110, name: 'Isotope Sushi Bar' },
+      cannon: { gold: 100, name: 'Chem Cannon' },
+      tower: { gold: 120, name: 'Flask Tower' }
+    };
+
+    // 9 Connected 10x10 Village Districts spaced 32 units apart
+    const DISTRICTS = [
+      { cx: 0, cz: 0 }, { cx: 32, cz: 0 }, { cx: -32, cz: 0 },
+      { cx: 0, cz: 32 }, { cx: 0, cz: -32 }, { cx: 32, cz: 32 },
+      { cx: -32, cz: 32 }, { cx: 32, cz: -32 }, { cx: -32, cz: -32 }
+    ];
+
+    const CAST_CATALOG = [
+      { kind: 'clouseau', name: '🕵️‍♂️ Inspector Clouseau', req: 1, desc: 'Tan trench coat, fedora & magnifying glass — inspects & trips!' },
+      { kind: 'panther', name: '💐🐆 The Pink Panther', req: 2, desc: 'Cool shades & flower basket — smooth jazz/disco dance!' },
+      { kind: 'nicole', name: '💎 Nicole', req: 3, desc: 'Stylish Parisian beret & gem purse — iconic twirl & wave!' },
+      { kind: 'kato', name: '🥋 Cato Fong', req: 4, desc: 'White karate gi & red headband — surprise karate spin kicks!' },
+      { kind: 'gendarme', name: '👮‍♂️ Gendarme', req: 5, desc: 'French police uniform & cap — directs village traffic!' },
+      { kind: 'dreyfus', name: '😤 Chief Inspector Dreyfus', req: 6, desc: 'Suit & red tie — classic furious hop-and-shake!' }
+    ];
+
+    const CAR_CATALOG = [
+      { kind: '2cv', name: '🚕 Clouseau’s French 2CV', req: 2, desc: 'Cruises the connected ring road!' },
+      { kind: 'police', name: '🚓 Gendarme Cruiser', req: 4, desc: 'Flashing red & blue lights on patrol!' },
+      { kind: 'roadster', name: '🏎️ Pink Panther Roadster', req: 6, desc: 'Sleek pink convertible cruising between villages!' }
+    ];
+
+    let roomState = null;
+    let myId = null;
+    let selectedBuild = null;
+    let visitTargetId = null;
+    let qQueue = [];
+    let qCallback = null;
+    let lastCollectAt = 0;
+
+    function me() { return roomState?.players?.find(p => p.id === myId) || null; }
+    function syncMe() { const m = me(); if (m) socket.emit('syncVillage', m); }
+    function setStatus(msg) { document.getElementById('status-pill').textContent = msg; }
+    function xpNeeded(lvl) { return 80 + (lvl - 1) * 40; }
+
+    function awardXP(amount) {
+      const m = me(); if (!m) return;
+      m.xp = (m.xp ?? 0) + amount;
+      m.level = m.level ?? 1;
+      m.prestige = m.prestige ?? 0;
+      let leveled = false;
+      while (m.xp >= xpNeeded(m.level)) {
+        m.xp -= xpNeeded(m.level);
+        m.level += 1;
+        leveled = true;
+      }
+      if (leveled) {
+        confetti({ particleCount: 50, spread: 70, origin: { y: 0.6 } });
+        setStatus(`🎉 Level Up! You reached Lv.${m.level}!`);
+      }
+    }
+
+    function pickQuestion() {
+      const topic = roomState?.topic || 'all';
+      const pool = topic === 'all' ? QUESTIONS : QUESTIONS.filter(q => q.part === topic);
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    // =========================================================================
+    // THREE.JS 105x105 CONNECTED COUNTRYSIDE WORLD (9x 10x10 DISTRICTS)
+    // =========================================================================
+    const canvas = document.getElementById('world-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xbae6fd);
+    scene.fog = new THREE.Fog(0xbae6fd, 85, 220);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 320);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.74));
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.0);
+    sun.position.set(35, 55, 30);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
+    sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+    scene.add(sun);
+
+    const countryside = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.95 }));
+    countryside.rotation.x = -Math.PI / 2; countryside.position.y = -0.15; scene.add(countryside);
+
+    const worldMap = new THREE.Mesh(new THREE.BoxGeometry(105, 0.3, 105), new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.9 }));
+    worldMap.position.y = -0.15; worldMap.receiveShadow = true; scene.add(worldMap);
+
+    // Scenic River + Bridges
+    const river = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.1, 105), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15 }));
+    river.position.set(-48, 0.02, 0); scene.add(river);
+    [-32, 0, 32].forEach(bz => {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.22, 3.0), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+      deck.position.set(-48, 0.2, bz); deck.castShadow = true; scene.add(deck);
+    });
+
+    // Connected Road Network connecting all 9 10x10 Districts
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+    function addRoad(w, d, x, z) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), roadMat);
+      r.position.set(x, 0.025, z); r.receiveShadow = true; scene.add(r);
+    }
+    addRoad(2.8, 100, 0, 0);
+    addRoad(100, 2.8, 0, 0);
+    addRoad(2.6, 68, 32, 0);
+    addRoad(2.6, 68, -32, 0);
+    addRoad(68, 2.6, 0, 32);
+    addRoad(68, 2.6, 0, -32);
+
+    function addCuteTree(x, z, pink = false) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 7), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+      trunk.position.y = 0.45; g.add(trunk);
+      const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.78, 10, 10), new THREE.MeshStandardMaterial({ color: pink ? 0xf472b6 : 0x16a34a }));
+      b1.position.y = 1.3; b1.castShadow = true; g.add(b1);
+      g.position.set(x, 0, z); scene.add(g);
+    }
+    for (let i = -44; i <= 44; i += 11) {
+      addCuteTree(i, -46, i % 2 === 0);
+      addCuteTree(i, 46, i % 2 !== 0);
+      addCuteTree(46, i, i % 2 === 0);
+    }
+
+    // 10x10 Grass Plots per District
+    const GRID_SIZE = 10;
+    const TILE_SIZE = 2.4;
+    const plots = [];
+    const plotGroup = new THREE.Group();
+    scene.add(plotGroup);
+    function tileToWorld(r, c, dIdx = 0) {
+      const d = DISTRICTS[dIdx % DISTRICTS.length];
+      return { x: d.cx + (c - 4.5) * TILE_SIZE, z: d.cz + (r - 4.5) * TILE_SIZE };
+    }
+
+    const hoverRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.15, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
+    );
+    hoverRing.rotation.x = -Math.PI / 2;
+    hoverRing.position.y = 0.1;
+    hoverRing.visible = false;
+    scene.add(hoverRing);
+
+    const buildingGroup = new THREE.Group();
+    scene.add(buildingGroup);
+    const animTargets = [];
+
+    function prestigePalette(prestige, defaultWall, defaultRoof) {
+      if (prestige >= 3) return { wall: 0x312e81, roof: 0xa855f7, glow: 0x38bdf8 }; // Cosmic Nebula
+      if (prestige === 2) return { wall: 0x1e293b, roof: 0xfbbf24, glow: 0x10b981 }; // Royal Gold & Obsidian
+      if (prestige === 1) return { wall: 0xe0f2fe, roof: 0x0284c7, glow: 0x22d3ee }; // Crystal Futurist
+      return { wall: defaultWall, roof: defaultRoof, glow: 0xfde047 };
+    }
+
+    function addCottageDetails(g, w, h, d, roofColor, lvl, prestige) {
+      const pal = prestigePalette(prestige, 0xfef3c7, roofColor);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.55, 0.08), new THREE.MeshStandardMaterial({ color: prestige >= 1 ? 0x0f172a : 0x78350f }));
+      door.position.set(0, 0.28, d / 2 + 0.02); g.add(door);
+      const winMat = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.75 });
+      [-w * 0.28, w * 0.28].forEach(wx => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.08), winMat);
+        win.position.set(wx, h * 0.55, d / 2 + 0.02); g.add(win);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.14), new THREE.MeshStandardMaterial({ color: prestige >= 1 ? pal.glow : 0xf472b6 }));
+        box.position.set(wx, h * 0.4, d / 2 + 0.06); g.add(box);
+      });
+      const roof = prestige >= 1
+        ? new THREE.Mesh(new THREE.SphereGeometry(Math.max(w, d) * 0.52, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: pal.roof, metalness: 0.35 }))
+        : new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.65, 4), new THREE.MeshStandardMaterial({ color: pal.roof }));
+      roof.position.y = prestige >= 1 ? h : h + h * 0.3;
+      if (prestige === 0) roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true; g.add(roof);
+
+      if (lvl >= 2) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.22, d + 0.14), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+        base.position.y = 0.11; g.add(base);
+      }
+      if (lvl >= 3 || prestige >= 1) {
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.18), new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.9 }));
+        gem.position.y = h + 1.05; g.add(gem);
+        animTargets.push({ type: 'bob', mesh: gem, baseY: gem.position.y });
+      }
+      if (prestige >= 2) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 20), new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.8 }));
+        ring.rotation.x = Math.PI / 2; ring.position.y = h + 0.5; g.add(ring);
+        animTargets.push({ type: 'spinY', mesh: ring });
+      }
+    }
+
+    function createBuildingMesh(b, dIdx, ownerId, prestige = 0) {
+      const g = new THREE.Group();
+      const lvl = b.level || 1;
+      const s = 1 + Math.min(3, lvl - 1) * 0.08;
+      if (b.type === 'townhall') {
+        const pal = prestigePalette(prestige, 0xfef3c7, 0xdc2626);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.3, 1.7), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        body.position.y = 0.65; body.castShadow = true; g.add(body);
+        addCottageDetails(g, 1.9, 1.3, 1.7, 0xdc2626, lvl, prestige);
+      } else if (b.type === 'mill') {
+        const pal = prestigePalette(prestige, 0xfde68a, 0xea580c);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 1.5, 10), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        body.position.y = 0.75; body.castShadow = true; g.add(body);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.9, 0.7, 10), new THREE.MeshStandardMaterial({ color: pal.roof }));
+        roof.position.y = 1.85; roof.castShadow = true; g.add(roof);
+        const blades = new THREE.Group();
+        blades.position.set(0, 1.35, 0.75);
+        for (let i = 0; i < (lvl >= 2 ? 6 : 4); i++) {
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 0.05), new THREE.MeshStandardMaterial({ color: pal.glow }));
+          blade.position.y = 0.45;
+          const arm = new THREE.Group(); arm.rotation.z = (i * Math.PI * 2) / (lvl >= 2 ? 6 : 4); arm.add(blade);
+          blades.add(arm);
+        }
+        g.add(blades);
+        animTargets.push({ type: 'spin', mesh: blades });
+      } else if (b.type === 'reactor') {
+        const pal = prestigePalette(prestige, 0xf3e8ff, 0x9333ea);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.4), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        body.position.y = 0.55; body.castShadow = true; g.add(body);
+        addCottageDetails(g, 1.5, 1.1, 1.4, 0x9333ea, lvl, prestige);
+      } else if (b.type === 'sushi') {
+        const pal = prestigePalette(prestige, 0xfff1f2, 0xf43f5e);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.4), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        body.position.y = 0.5; body.castShadow = true; g.add(body);
+        addCottageDetails(g, 1.6, 1.0, 1.4, 0xf43f5e, lvl, prestige);
+      } else if (b.type === 'cannon') {
+        const pal = prestigePalette(prestige, 0x475569, 0x0f172a);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.45, 10), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        base.position.y = 0.22; base.castShadow = true; g.add(base);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.1, 10), new THREE.MeshStandardMaterial({ color: pal.roof }));
+        barrel.rotation.z = Math.PI / 3; barrel.position.set(0.2, 0.65, 0); g.add(barrel);
+      } else {
+        const pal = prestigePalette(prestige, 0xd1fae5, 0x059669);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.68, 1.7 + (lvl - 1) * 0.2, 8), new THREE.MeshStandardMaterial({ color: pal.wall }));
+        body.position.y = 0.85; body.castShadow = true; g.add(body);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.65, 8), new THREE.MeshStandardMaterial({ color: pal.roof }));
+        roof.position.y = 2.0 + (lvl - 1) * 0.2; g.add(roof);
+      }
+      g.scale.set(s, s, s);
+      const pos = tileToWorld(b.r, b.c, dIdx);
+      g.position.set(pos.x, 0.08, pos.z);
+      g.userData = { isBuilding: true, id: b.id, ownerId };
+      return g;
+    }
+
+    // DETAILED UNLOCKABLE CHARACTERS + ICONIC MOVIE MOVES + 5s DYNAMIC PATHS
+    const villagerGroup = new THREE.Group();
+    scene.add(villagerGroup);
+    const villagers3D = [];
+    const ROAD_WAYPOINTS = [
+      { x: 0, z: 0 }, { x: 0, z: 16 }, { x: 0, z: -16 }, { x: 0, z: 32 }, { x: 0, z: -32 },
+      { x: 16, z: 0 }, { x: -16, z: 0 }, { x: 32, z: 0 }, { x: -32, z: 0 },
+      { x: 32, z: 32 }, { x: -32, z: 32 }, { x: 32, z: -32 }, { x: -32, z: -32 }
+    ];
+
+    function buildPersonMesh(kind) {
+      const g = new THREE.Group();
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 0.14), legMat);
+      legL.position.set(-0.1, 0.2, 0); g.add(legL);
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 0.14), legMat);
+      legR.position.set(0.1, 0.2, 0); g.add(legR);
+
+      let coatColor = 0xd6b88d, skinColor = 0xfde68a;
+      if (kind === 'panther') { coatColor = 0xf472b6; skinColor = 0xf9a8d4; }
+      else if (kind === 'nicole') { coatColor = 0xa855f7; skinColor = 0xfef3c7; }
+      else if (kind === 'gendarme') { coatColor = 0x1d4ed8; }
+      else if (kind === 'dreyfus') { coatColor = 0x475569; }
+      else if (kind === 'kato') { coatColor = 0xf8fafc; }
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.26), new THREE.MeshStandardMaterial({ color: coatColor }));
+      torso.position.y = 0.68; torso.castShadow = true; g.add(torso);
+
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.45, 0.13), new THREE.MeshStandardMaterial({ color: coatColor }));
+      armL.position.set(-0.3, 0.68, 0); g.add(armL);
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.45, 0.13), new THREE.MeshStandardMaterial({ color: coatColor }));
+      armR.position.set(0.3, 0.68, 0); g.add(armR);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 12), new THREE.MeshStandardMaterial({ color: skinColor }));
+      head.position.y = 1.15; head.castShadow = true; g.add(head);
+
+      if (kind === 'clouseau') {
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.34, 0.4, 10), new THREE.MeshStandardMaterial({ color: 0xc2a06c }));
+        skirt.position.y = 0.42; g.add(skirt);
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.07, 0.28), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        belt.position.y = 0.64; g.add(belt);
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        brim.position.y = 1.32; g.add(brim);
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.19, 10), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+        crown.position.y = 1.42; g.add(crown);
+        const stache = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+        stache.position.set(0, 1.08, 0.2); g.add(stache);
+        const mag = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+        mag.position.set(0, -0.22, 0.16); armR.add(mag);
+      } else if (kind === 'panther') {
+        [-0.14, 0.14].forEach(ex => {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.15, 6), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+          ear.position.set(ex, 1.36, 0); g.add(ear);
+        });
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.06), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        shades.position.set(0, 1.18, 0.19); g.add(shades);
+        const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 6), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+        tail.rotation.x = -Math.PI / 3; tail.position.set(0, 0.45, -0.28); g.add(tail);
+        const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.1, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+        basket.position.set(0, -0.22, 0.1); armR.add(basket);
+      } else if (kind === 'nicole') {
+        const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.09, 12), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+        beret.position.set(0.04, 1.33, 0); beret.rotation.z = -0.2; g.add(beret);
+        const purse = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.08), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.4 }));
+        purse.position.set(0, -0.22, 0.08); armR.add(purse);
+      } else if (kind === 'kato') {
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        belt.position.y = 0.56; g.add(belt);
+        const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        headband.position.y = 1.24; g.add(headband);
+      } else if (kind === 'gendarme') {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
+        cap.position.y = 1.32; g.add(cap);
+        const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.04), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+        badge.position.set(0.1, 0.8, 0.14); g.add(badge);
+      } else if (kind === 'dreyfus') {
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.04), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+        tie.position.set(0, 0.72, 0.14); g.add(tie);
+      }
+
+      g.userData = { legL, legR, armL, armR, kind };
+      return g;
+    }
+
+    function syncUnlockedVillagersAndCars(lvl) {
+      while (villagerGroup.children.length) villagerGroup.remove(villagerGroup.children[0]);
+      villagers3D.length = 0;
+      CAST_CATALOG.filter(c => lvl >= c.req).forEach((c, idx) => {
+        const mesh = buildPersonMesh(c.kind);
+        const wp = ROAD_WAYPOINTS[idx % ROAD_WAYPOINTS.length];
+        mesh.position.set(wp.x, 0.04, wp.z);
+        villagerGroup.add(mesh);
+        villagers3D.push({
+          name: c.name, kind: c.kind, mesh,
+          target: ROAD_WAYPOINTS[Math.floor(Math.random() * ROAD_WAYPOINTS.length)],
+          timer: Math.random() * 5, moveTimer: 3 + Math.random() * 5, acting: 0
+        });
+      });
+      syncUnlockedCars(lvl);
+    }
+
+    // UNLOCKABLE CARS DRIVING ON THE CONNECTED RING ROAD
+    const carGroup = new THREE.Group();
+    scene.add(carGroup);
+    const cars3D = [];
+    const RING_LOOP = [
+      { x: 32, z: 32 }, { x: -32, z: 32 }, { x: -32, z: -32 }, { x: 32, z: -32 }
+    ];
+
+    function buildCarMesh(kind) {
+      const g = new THREE.Group();
+      const color = kind === '2cv' ? 0xfef08a : kind === 'police' ? 0x1e293b : 0xf472b6;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 2.0), new THREE.MeshStandardMaterial({ color }));
+      body.position.y = 0.35; body.castShadow = true; g.add(body);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.38, 1.0), new THREE.MeshStandardMaterial({ color: kind === 'police' ? 0xffffff : color }));
+      cabin.position.set(0, 0.72, -0.1); g.add(cabin);
+      if (kind === 'police') {
+        const lightL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.2), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.9 }));
+        lightL.position.set(-0.2, 0.96, -0.1); g.add(lightL);
+        const lightR = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.2), new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.9 }));
+        lightR.position.set(0.2, 0.96, -0.1); g.add(lightR);
+      }
+      [[-0.55, 0.65], [0.55, 0.65], [-0.55, -0.65], [0.55, -0.65]].forEach(([wx, wz]) => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        wheel.rotation.z = Math.PI / 2; wheel.position.set(wx, 0.22, wz); g.add(wheel);
+      });
+      return g;
+    }
+
+    function syncUnlockedCars(lvl) {
+      while (carGroup.children.length) carGroup.remove(carGroup.children[0]);
+      cars3D.length = 0;
+      CAR_CATALOG.filter(c => lvl >= c.req).forEach((c, idx) => {
+        const mesh = buildCarMesh(c.kind);
+        const start = RING_LOOP[idx % RING_LOOP.length];
+        mesh.position.set(start.x, 0.05, start.z);
+        carGroup.add(mesh);
+        cars3D.push({ mesh, wpIdx: (idx + 1) % RING_LOOP.length, speed: 6.0 + idx * 1.2 });
+      });
+    }
+
+    // =========================================================================
+    // RENDER CONNECTED 10x10 VILLAGES, XP BAR & PRESTIGE
+    // =========================================================================
+    let camTargetX = 0, camTargetZ = 0, goalCamX = 0, goalCamZ = 0;
+
+    function rebuildAllVillages3D() {
+      while (plotGroup.children.length) plotGroup.remove(plotGroup.children[0]);
+      plots.length = 0;
+      while (buildingGroup.children.length) buildingGroup.remove(buildingGroup.children[0]);
+      animTargets.length = 0;
+      if (!roomState) return;
+
+      roomState.players.forEach((p, dIdx) => {
+        for (let r = 0; r < GRID_SIZE; r++) {
+          for (let c = 0; c < GRID_SIZE; c++) {
+            const { x, z } = tileToWorld(r, c, dIdx);
+            const pad = new THREE.Mesh(
+              new THREE.BoxGeometry(TILE_SIZE - 0.2, 0.08, TILE_SIZE - 0.2),
+              new THREE.MeshStandardMaterial({ color: (r + c) % 2 === 0 ? 0x84cc16 : 0x65a30d, roughness: 0.9 })
+            );
+            pad.position.set(x, 0.04, z);
+            pad.receiveShadow = true;
+            pad.userData = { isPlot: true, r, c, dIdx, ownerId: p.id };
+            plotGroup.add(pad);
+            plots.push(pad);
+          }
+        }
+        (p.buildings || []).forEach(b => buildingGroup.add(createBuildingMesh(b, dIdx, p.id, p.prestige || 0)));
+      });
+    }
+
+    function renderAll() {
+      const m = me();
+      if (!m || !roomState) return;
+      const lvl = m.level ?? 1;
+      const xp = m.xp ?? 0;
+      const pres = m.prestige ?? 0;
+      const reqXp = xpNeeded(lvl);
+      const canPrestige = lvl >= (pres + 1) * 20;
+
+      document.getElementById('hud-gold').textContent = m.gold;
+      document.getElementById('hud-elixir').textContent = m.elixir;
+      document.getElementById('hud-sushi').textContent = m.sushi ?? 6;
+      document.getElementById('hud-troops').textContent = m.troops;
+      document.getElementById('hud-trophies').textContent = m.trophies;
+      document.getElementById('hud-room-code').textContent = roomState.code;
+
+      document.getElementById('hud-lvl-badge').textContent = `Lv.${lvl}`;
+      document.getElementById('hud-xp-text').textContent = `${xp} / ${reqXp} XP`;
+      document.getElementById('hud-xp-bar').style.width = `${Math.min(100, (xp / reqXp) * 100)}%`;
+      document.getElementById('btn-prestige').classList.toggle('hidden', !canPrestige);
+
+      const vIdx = roomState.players.findIndex(p => p.id === (visitTargetId || myId));
+      const v = roomState.players[Math.max(0, vIdx)] || m;
+      const d = DISTRICTS[Math.max(0, vIdx) % DISTRICTS.length];
+      goalCamX = d.cx; goalCamZ = d.cz;
+
+      document.getElementById('hud-village-name').textContent = visitTargetId ? `${v.name}'s Village` : `${m.name}'s Village`;
+      document.getElementById('hud-mode-label').textContent = visitTargetId ? `VISITING • LV.${v.level ?? 1} • P${v.prestige ?? 0}` : `ROOM ${roomState.code} • LV.${lvl} • P${pres}`;
+
+      document.getElementById('btn-back-home').classList.toggle('hidden', !visitTargetId);
+      document.getElementById('btn-help-neighbor').classList.toggle('hidden', !visitTargetId);
+      document.getElementById('btn-gift-neighbor').classList.toggle('hidden', !visitTargetId);
+      document.getElementById('btn-raid-neighbor').classList.toggle('hidden', !visitTargetId);
+
+      const nList = document.getElementById('neighbor-list');
+      nList.innerHTML = '';
+      roomState.players.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-800';
+        const isMe = p.id === myId;
+        row.innerHTML = `<div><div class="font-black text-white">${p.name} ${isMe ? '(You)' : ''}</div><div class="text-[10px] text-amber-300">Lv.${p.level ?? 1} P${p.prestige ?? 0} • 🏆 ${p.trophies}</div></div>`;
+        if (!isMe) {
+          const btn = document.createElement('button');
+          btn.className = 'px-2 py-1 rounded-lg bg-sky-500 text-slate-950 font-black text-[10px]';
+          btn.textContent = 'Visit';
+          btn.onclick = () => visitNeighbor(p.id);
+          row.appendChild(btn);
+        }
+        nList.appendChild(row);
+      });
+
+      if (m.giftLog && m.giftLog.length) {
+        const gt = document.getElementById('gift-toast');
+        gt.textContent = m.giftLog[m.giftLog.length - 1];
+        gt.classList.remove('hidden');
+      }
+
+      rebuildAllVillages3D();
+      syncUnlockedVillagersAndCars(lvl);
+    }
+
+    function visitNeighbor(id) {
+      visitTargetId = id;
+      renderAll();
+      const toast = document.getElementById('clouseau-toast');
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 4500);
+      setStatus('Flying down the road to your neighbor’s 10×10 village!');
+    }
+
+    function openQuestionModal(count, cb) {
+      qQueue = [];
+      for (let i = 0; i < count; i++) qQueue.push(pickQuestion());
+      qCallback = cb;
+      showNextQ();
+    }
+
+    function showNextQ() {
+      if (!qQueue.length) {
+        document.getElementById('q-modal').classList.add('hidden');
+        if (qCallback) qCallback();
+        return;
+      }
+      const q = qQueue.shift();
+      const correctIdx = typeof q.ans === 'number' ? q.ans : q.answer;
+      const explanation = q.sol || q.explanation || '';
+      document.getElementById('q-badge').textContent = q.label || 'CHEM 1041';
+      document.getElementById('q-prompt').textContent = q.prompt;
+      const fb = document.getElementById('q-feedback');
+      const cont = document.getElementById('q-continue');
+      fb.classList.add('hidden'); cont.classList.add('hidden');
+      const opts = document.getElementById('q-options');
+      opts.innerHTML = '';
+      q.options.forEach((opt, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'w-full text-left px-3.5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-100';
+        btn.textContent = opt;
+        btn.onclick = () => {
+          Array.from(opts.children).forEach(b => b.disabled = true);
+          fb.classList.remove('hidden');
+          if (idx === correctIdx) {
+            fb.className = 'text-xs font-bold p-3 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
+            fb.textContent = '✅ Correct! (+35 XP) ' + explanation;
+            awardXP(35);
+            cont.classList.remove('hidden');
+          } else {
+            fb.className = 'text-xs font-bold p-3 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200';
+            fb.textContent = '❌ Not quite! ' + explanation;
+            qQueue.unshift(pickQuestion());
+            cont.classList.remove('hidden');
+          }
+        };
+        opts.appendChild(btn);
+      });
+      document.getElementById('q-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('q-continue').onclick = showNextQ;
+    document.getElementById('q-close').onclick = () => document.getElementById('q-modal').classList.add('hidden');
+
+    // =========================================================================
+    // CAMERA ORBIT & CLICK RAYCASTING
+    // =========================================================================
+    let camYaw = 0.72, camPitch = 0.65, camDist = 32;
+    let isDragging = false, prevX = 0, prevY = 0, dragDist = 0;
+
+    canvas.addEventListener('pointerdown', (e) => { isDragging = true; prevX = e.clientX; prevY = e.clientY; dragDist = 0; });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - prevX, dy = e.clientY - prevY;
+        dragDist += Math.hypot(dx, dy);
+        camYaw -= dx * 0.006; camPitch = Math.max(0.32, Math.min(1.25, camPitch + dy * 0.005));
+        prevX = e.clientX; prevY = e.clientY;
+      }
+      updateHover(e);
+    });
+    canvas.addEventListener('wheel', (e) => { camDist = Math.max(14, Math.min(82, camDist + e.deltaY * 0.03)); }, { passive: true });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    function updateHover(e) {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(plots);
+      if (hits.length) {
+        const p = hits[0].object;
+        hoverRing.position.set(p.position.x, 0.1, p.position.z);
+        hoverRing.visible = true;
+      } else hoverRing.visible = false;
+    }
+
+    canvas.addEventListener('click', (e) => {
+      if (dragDist > 8 || !me()) return;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const bHits = raycaster.intersectObjects(buildingGroup.children, true);
+      if (bHits.length) {
+        let obj = bHits[0].object;
+        while (obj && !obj.userData?.isBuilding) obj = obj.parent;
+        if (obj) {
+          if (obj.userData.ownerId !== myId) { visitNeighbor(obj.userData.ownerId); return; }
+          if (visitTargetId) return;
+          const m = me();
+          const b = m.buildings.find(x => x.id === obj.userData.id);
+          if (!b) return;
+          const cost = b.level * 120;
+          if (m.gold >= cost) {
+            m.gold -= cost; b.level++; awardXP(40); syncMe(); renderAll();
+            setStatus(`Upgraded ${b.type} to Lv.${b.level}! (+40 XP)`);
+            confetti({ particleCount: 25, spread: 45, origin: { y: 0.7 } });
+          } else {
+            openQuestionModal(1, () => {
+              b.level++; syncMe(); renderAll();
+              setStatus(`Quiz mastery! Free upgrade on ${b.type} to Lv.${b.level}!`);
+            });
+          }
+          return;
+        }
+      }
+
+      const pHits = raycaster.intersectObjects(plots);
+      if (pHits.length && selectedBuild && !visitTargetId) {
+        const { r, c, ownerId } = pHits[0].object.userData;
+        if (ownerId !== myId) { setStatus('Switch back home to build!'); return; }
+        const m = me();
+        if (m.buildings.some(b => b.r === r && b.c === c)) { setStatus('Plot already occupied!'); return; }
+        const cfg = COSTS[selectedBuild];
+        if (m.gold < cfg.gold) { setStatus(`Need ${cfg.gold} Gold! Answer a quiz or collect.`); return; }
+        m.gold -= cfg.gold;
+        m.buildings.push({ id: 'b' + Date.now(), type: selectedBuild, level: 1, r, c });
+        selectedBuild = null;
+        document.querySelectorAll('.build-btn').forEach(x => x.classList.remove('ring-2', 'ring-amber-400'));
+        awardXP(25); syncMe(); renderAll();
+        setStatus(`Built ${cfg.name}! (+25 XP)`);
+      }
+    });
+
+    // =========================================================================
+    // UI, 60s COLLECT COOLDOWN, PRESTIGE & SOCKET HANDLERS
+    // =========================================================================
+    document.querySelectorAll('.build-btn').forEach(btn => {
+      btn.onclick = () => {
+        selectedBuild = btn.dataset.build;
+        document.querySelectorAll('.build-btn').forEach(x => x.classList.remove('ring-2', 'ring-amber-400'));
+        btn.classList.add('ring-2', 'ring-amber-400');
+        setStatus(`Click any grass plot in your 10×10 village to place ${COSTS[selectedBuild].name}`);
+      };
+    });
+
+    setInterval(() => {
+      const btn = document.getElementById('btn-collect');
+      if (!btn) return;
+      const rem = Math.ceil((60000 - (Date.now() - lastCollectAt)) / 1000);
+      if (rem > 0) {
+        btn.textContent = `⏳ ${rem}s`;
+        btn.disabled = true;
+        btn.classList.add('opacity-60');
+      } else {
+        btn.textContent = '✨ Collect';
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+      }
+    }, 500);
+
+    document.getElementById('btn-collect').onclick = () => {
+      const m = me(); if (!m) return;
+      if (Date.now() - lastCollectAt < 60000) return;
+      lastCollectAt = Date.now();
+      const mult = 1 + (m.prestige ?? 0) * 0.5;
+      m.gold += Math.round(60 * mult);
+      m.elixir += Math.round(50 * mult);
+      m.sushi = (m.sushi ?? 6) + 1;
+      awardXP(15); syncMe(); renderAll();
+      setStatus(`Collected! (+15 XP • Next collect in 60s)`);
+    };
+
+    document.getElementById('btn-prestige').onclick = () => {
+      const m = me(); if (!m) return;
+      const pres = m.prestige ?? 0;
+      if ((m.level ?? 1) < (pres + 1) * 20) return;
+      m.prestige = pres + 1;
+      m.buildings = [{ id: 'b1', type: 'townhall', level: 1, r: 4, c: 4 }];
+      m.gold = 500 + m.prestige * 200;
+      m.elixir = 400 + m.prestige * 150;
+      confetti({ particleCount: 90, spread: 90, origin: { y: 0.6 } });
+      syncMe(); renderAll();
+      setStatus(`🌟 PRESTIGE ${m.prestige}! Your buildings evolved into a brand-new form!`);
+    };
+
+    document.getElementById('btn-train').onclick = () => {
+      openQuestionModal(1, () => {
+        const m = me(); if (!m) return;
+        m.troops += 3; syncMe(); renderAll();
+        setStatus('Trained +3 Chem Troops & earned +35 XP!');
+        confetti({ particleCount: 30, spread: 55, origin: { y: 0.7 } });
+      });
+    };
+
+    document.getElementById('btn-unlocks').onclick = () => {
+      const m = me();
+      const lvl = m?.level ?? 1;
+      document.getElementById('unlock-lvl').textContent = lvl;
+      document.getElementById('unlock-pres').textContent = m?.prestige ?? 0;
+      const list = document.getElementById('unlocks-list');
+      list.innerHTML = '';
+      [...CAST_CATALOG, ...CAR_CATALOG].forEach(item => {
+        const ok = lvl >= item.req;
+        const div = document.createElement('div');
+        div.className = `p-2.5 rounded-xl border ${ok ? 'bg-emerald-500/15 border-emerald-400/40' : 'bg-slate-900/80 border-slate-800 opacity-70'}`;
+        div.innerHTML = `<div class="flex justify-between font-black"><span>${item.name}</span><span class="${ok ? 'text-emerald-300' : 'text-amber-300'}">${ok ? 'UNLOCKED' : 'Lv.' + item.req}</span></div><div class="text-[11px] text-slate-300 mt-0.5">${item.desc}</div>`;
+        list.appendChild(div);
+      });
+      document.getElementById('unlocks-modal').classList.remove('hidden');
+    };
+    document.getElementById('btn-close-unlocks').onclick = () => document.getElementById('unlocks-modal').classList.add('hidden');
+
+    document.getElementById('btn-back-home').onclick = () => { visitTargetId = null; renderAll(); setStatus('Back in your 10×10 village.'); };
+    document.getElementById('btn-help-neighbor').onclick = () => {
+      if (visitTargetId) socket.emit('helpNeighbor', { targetId: visitTargetId });
+      awardXP(20); syncMe(); renderAll();
+      setStatus('Helped neighbor! +1 Sushi & +20 XP.');
+    };
+
+    document.getElementById('btn-gift-neighbor').onclick = () => {
+      const v = roomState?.players?.find(p => p.id === visitTargetId); if (!v) return;
+      document.getElementById('gift-target-name').textContent = v.name;
+      document.getElementById('gift-modal').classList.remove('hidden');
+    };
+    document.getElementById('btn-close-gift').onclick = () => document.getElementById('gift-modal').classList.add('hidden');
+    document.getElementById('btn-confirm-gift').onclick = () => {
+      if (!visitTargetId) return;
+      socket.emit('sendGift', {
+        targetId: visitTargetId,
+        gold: Number(document.getElementById('gift-gold').value) || 0,
+        elixir: Number(document.getElementById('gift-elixir').value) || 0,
+        sushi: Number(document.getElementById('gift-sushi').value) || 0,
+        troops: Number(document.getElementById('gift-troops').value) || 0
+      });
+      document.getElementById('gift-modal').classList.add('hidden');
+      awardXP(25); syncMe(); renderAll();
+      setStatus('💐 The Pink Panther delivered your gift basket! (+25 XP)');
+    };
+
+    document.getElementById('btn-raid-neighbor').onclick = () => {
+      const m = me(); if (!m || m.troops < 3) { setStatus('Need at least 3 Troops to raid!'); return; }
+      openQuestionModal(2, () => {
+        m.troops -= 3;
+        const lootG = 90, lootE = 75;
+        m.gold += lootG; m.elixir += lootE; m.trophies += 18;
+        awardXP(50);
+        socket.emit('reportRaid', { targetId: visitTargetId, stars: 3, stolenGold: lootG, stolenElixir: lootE, trophyDelta: 18 });
+        syncMe(); renderAll();
+        confetti({ particleCount: 55, spread: 70, origin: { y: 0.6 } });
+        setStatus(`⚔️ 3-Star Raid! Stole +${lootG} Gold & +50 XP!`);
+      });
+    };
+
+    document.getElementById('btn-export-save').onclick = () => {
+      const m = me(); if (!m) return;
+      const blob = new Blob([JSON.stringify({ savedAt: new Date().toISOString(), player: m }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `chemclash-${m.name.toLowerCase().replace(/[^a-z0-9]/g, '')}.json`;
+      a.click();
+      setStatus('💾 Saved backup file! Drop it in OneDrive to keep it forever.');
+    };
+    document.getElementById('inp-import-save').onchange = (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const p = parsed.player || parsed;
+          const m = me();
+          if (!m || !Array.isArray(p.buildings)) throw new Error('Invalid save');
+          m.gold = p.gold ?? m.gold; m.elixir = p.elixir ?? m.elixir;
+          m.sushi = p.sushi ?? m.sushi; m.troops = p.troops ?? m.troops;
+          m.trophies = p.trophies ?? m.trophies; m.buildings = p.buildings;
+          m.xp = p.xp ?? 0; m.level = p.level ?? 1; m.prestige = p.prestige ?? 0;
+          syncMe(); renderAll();
+          setStatus('📂 Loaded your saved village backup!');
+        } catch { setStatus('❌ Could not read that backup file.'); }
+      };
+      reader.readAsText(file);
+    };
+
+    function enterGame(res) {
+      if (!res?.ok) {
+        const err = document.getElementById('lobby-err');
+        err.textContent = res?.error || 'Could not join room.';
+        err.classList.remove('hidden');
+        return;
+      }
+      myId = res.playerId;
+      roomState = res.room;
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('hud-top').classList.remove('hidden');
+      document.getElementById('hud-right').classList.remove('hidden');
+      document.getElementById('hud-bottom').classList.remove('hidden');
+      renderAll();
+    }
+
+    document.getElementById('btn-create-room').onclick = () => {
+      socket.emit('createRoom', {
+        name: document.getElementById('inp-name').value || 'Felix',
+        topic: document.getElementById('sel-topic').value
+      }, enterGame);
+    };
+    document.getElementById('btn-join-room').onclick = () => {
+      socket.emit('joinRoom', {
+        name: document.getElementById('inp-name').value || 'Guest',
+        code: document.getElementById('inp-code').value
+      }, enterGame);
+    };
+
+    socket.on('roomUpdate', (snap) => { roomState = snap; renderAll(); });
+
+    const openCheat = () => document.getElementById('cheat-modal').classList.remove('hidden');
+    document.getElementById('btn-cheat').onclick = openCheat;
+    document.getElementById('btn-lobby-cheat').onclick = openCheat;
+    document.getElementById('btn-close-cheat').onclick = () => document.getElementById('cheat-modal').classList.add('hidden');
+
+    // =========================================================================
+    // ANIMATION LOOP
+    // =========================================================================
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      camTargetX += (goalCamX - camTargetX) * 0.08;
+      camTargetZ += (goalCamZ - camTargetZ) * 0.08;
+      camera.position.set(
+        camTargetX + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+        Math.sin(camPitch) * camDist,
+        camTargetZ + Math.cos(camYaw) * Math.cos(camPitch) * camDist
+      );
+      camera.lookAt(camTargetX, 0.6, camTargetZ);
+
+      animTargets.forEach(t => {
+        if (t.type === 'spin') t.mesh.rotation.z += dt * 1.4;
+        else if (t.type === 'spinY') t.mesh.rotation.z += dt * 1.1;
+        else if (t.type === 'bob') t.mesh.position.y = t.baseY + Math.sin(now * 0.003) * 0.14;
+      });
+
+      villagers3D.forEach(v => {
+        v.timer += dt;
+        v.moveTimer -= dt;
+        if (v.moveTimer <= 0 && v.acting <= 0) {
+          v.acting = 2.0;
+          v.moveTimer = 6 + Math.random() * 5;
+        }
+        if (v.acting > 0) {
+          v.acting -= dt;
+          if (v.kind === 'clouseau') {
+            v.mesh.userData.armR.rotation.x = -1.3 + Math.sin(now * 0.015) * 0.3;
+            v.mesh.rotation.z = Math.sin(now * 0.02) * 0.15;
+          } else if (v.kind === 'panther' || v.kind === 'nicole') {
+            v.mesh.rotation.y += dt * 5;
+            v.mesh.position.y = 0.04 + Math.abs(Math.sin(now * 0.01)) * 0.2;
+          } else if (v.kind === 'kato') {
+            v.mesh.rotation.y += dt * 9;
+            v.mesh.userData.armL.rotation.x = -1.6;
+            v.mesh.userData.armR.rotation.x = -1.6;
+          } else if (v.kind === 'gendarme') {
+            v.mesh.userData.armR.rotation.x = -1.4 + Math.sin(now * 0.02) * 0.8;
+          } else if (v.kind === 'dreyfus') {
+            v.mesh.position.y = 0.04 + Math.abs(Math.sin(now * 0.025)) * 0.35;
+            v.mesh.rotation.z = Math.sin(now * 0.04) * 0.2;
+          }
+          return;
+        }
+        v.mesh.position.y = 0.04;
+        v.mesh.rotation.z = 0;
+        v.mesh.userData.armL.rotation.x = 0;
+        v.mesh.userData.armR.rotation.x = 0;
+
+        if (v.timer >= 5.0) {
+          v.timer = 0;
+          v.target = ROAD_WAYPOINTS[Math.floor(Math.random() * ROAD_WAYPOINTS.length)];
+        }
+        const dx = v.target.x - v.mesh.position.x;
+        const dz = v.target.z - v.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.2) {
+          const speed = 2.2;
+          v.mesh.position.x += (dx / dist) * speed * dt;
+          v.mesh.position.z += (dz / dist) * speed * dt;
+          v.mesh.rotation.y = Math.atan2(dx, dz);
+          const swing = Math.sin(now * 0.012) * 0.38;
+          v.mesh.userData.legL.rotation.x = swing;
+          v.mesh.userData.legR.rotation.x = -swing;
+        } else {
+          v.mesh.userData.legL.rotation.x = 0;
+          v.mesh.userData.legR.rotation.x = 0;
+        }
+      });
+
+      cars3D.forEach(c => {
+        const wp = RING_LOOP[c.wpIdx];
+        const dx = wp.x - c.mesh.position.x;
+        const dz = wp.z - c.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.5) c.wpIdx = (c.wpIdx + 1) % RING_LOOP.length;
+        else {
+          c.mesh.position.x += (dx / dist) * c.speed * dt;
+          c.mesh.position.z += (dz / dist) * c.speed * dt;
+          c.mesh.rotation.y = Math.atan2(dx, dz);
+        }
+      });
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
